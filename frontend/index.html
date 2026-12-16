@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>遠隔ミーティング｜複数人Web会議・AI議事録</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body class="theme-dark">
+  <div id="app">
+    <!-- ========== 1. ロビー画面 ========== -->
+    <section id="lobby-view" class="view active">
+      <header class="app-header">
+        <div class="brand">
+          <div class="brand-logo">🎥</div>
+          <div>
+            <h1>遠隔ミーティング</h1>
+            <p class="subtitle">最大10名・画面共有・録画・AI議事録（Notion自動保存）</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="auth-user-badge" class="user-badge hidden"></span>
+          <button id="btn-open-history" class="btn-icon-text" title="過去の議事録・キャプチャを見る">
+            <span>📚</span><span class="btn-label">議事録・履歴</span>
+          </button>
+          <button id="btn-toggle-theme" class="btn-icon-text" title="ライト / ダーク切替">
+            <span id="theme-icon">☀️</span><span id="theme-label" class="btn-label">ライト</span>
+          </button>
+          <button id="btn-open-settings" class="btn-icon" title="接続設定">⚙️</button>
+        </div>
+      </header>
+
+      <main class="lobby-main">
+        <!-- 開催中・待機中の会議一覧（Teams風） -->
+        <div id="waiting-rooms-card" class="card waiting-card">
+          <div class="card-header">
+            <div class="card-title-row">
+              <span class="pulse-dot"></span>
+              <h2>今開かれている会議</h2>
+            </div>
+            <div class="waiting-controls">
+              <button id="btn-toggle-room-scope" class="btn-chip">自分の関連のみ</button>
+              <button id="btn-refresh-rooms" class="btn-chip">🔄 更新</button>
+            </div>
+          </div>
+          <div id="waiting-rooms-list" class="waiting-list"></div>
+          <p id="waiting-rooms-empty" class="muted-empty">現在開催中の会議はありません（自動更新中）</p>
+        </div>
+
+        <!-- 新規会議を作成 -->
+        <div class="card create-card">
+          <div class="card-header">
+            <h2>新しく会議を始める</h2>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="input-meeting-title">会議タイトル</label>
+              <input id="input-meeting-title" type="text" placeholder="例：全体定例会議 / 〇〇現場 工程打合せ" />
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="select-meeting-type">会議種別</label>
+                <select id="select-meeting-type">
+                  <option value="全社会議">🏢 全社会議</option>
+                  <option value="部門・チーム会議">👥 部門・チーム会議</option>
+                  <option value="現場定例">🏗️ 現場定例</option>
+                  <option value="安全衛生・その他">🦺 安全衛生・その他</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="select-site">関連現場（任意）</label>
+                <select id="select-site">
+                  <option value="">-- 現場指定なし（全社・社内会議） --</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group" id="host-name-group">
+              <label for="input-host-name">あなたの表示名</label>
+              <input id="input-host-name" type="text" placeholder="氏名を入力" />
+            </div>
+
+            <div class="form-group">
+              <label for="select-visibility">対象・招待範囲</label>
+              <select id="select-visibility">
+                <option value="all">🏢 全社員に公開（待機一覧に表示）</option>
+                <option value="site">🏗️ 選択した現場の担当者のみ</option>
+                <option value="person">👤 参加メンバーを個別に選択</option>
+              </select>
+            </div>
+
+            <!-- 複数メンバー選択エリア -->
+            <div id="target-members-box" class="members-picker hidden">
+              <div class="members-picker-header">
+                <span>招待するメンバーを選択（複数可）</span>
+                <button type="button" id="btn-clear-members" class="btn-link">選択解除</button>
+              </div>
+              <div id="target-members-list" class="members-checkbox-grid"></div>
+            </div>
+
+            <label class="checkbox-card">
+              <input id="chk-send-email" type="checkbox" checked />
+              <span>✉️ 対象者へワンタップ参加メールを送信する</span>
+            </label>
+
+            <button id="btn-create-meeting" class="btn-primary-lg">
+              🎬 会議を作成して控室へ進む
+            </button>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- ========== 2. 入室前プレビュー控室（Meet風） ========== -->
+    <section id="prejoin-view" class="view">
+      <div class="prejoin-container">
+        <div class="prejoin-header">
+          <button id="btn-prejoin-back" class="btn-chip">← ロビーへ戻る</button>
+          <span id="prejoin-room-badge" class="room-badge"></span>
+        </div>
+
+        <div class="prejoin-grid">
+          <div class="prejoin-preview-card">
+            <div class="preview-video-wrap">
+              <video id="prejoin-video" autoplay muted playsinline></video>
+              <div id="prejoin-video-off" class="video-off-placeholder hidden">
+                <div class="avatar-circle" id="prejoin-avatar">👤</div>
+                <p>カメラOFF / 視聴のみ</p>
+              </div>
+              <div class="preview-controls-overlay">
+                <button id="btn-prejoin-mic" class="circle-btn active" title="マイク ON/OFF">🎤</button>
+                <button id="btn-prejoin-cam" class="circle-btn active" title="カメラ ON/OFF">📹</button>
+                <button id="btn-prejoin-flip" class="circle-btn" title="カメラ前後切替">🔄</button>
+              </div>
+            </div>
+            <div class="mic-meter-row">
+              <span>🎙️ マイク入力</span>
+              <div class="mic-meter-bar"><div id="prejoin-mic-level" class="mic-meter-fill"></div></div>
+            </div>
+          </div>
+
+          <div class="prejoin-options-card">
+            <h2 id="prejoin-title">会議に参加する準備</h2>
+            <p id="prejoin-meta" class="prejoin-meta"></p>
+
+            <div class="form-group">
+              <label for="input-prejoin-name">会議での表示名</label>
+              <input id="input-prejoin-name" type="text" placeholder="氏名を入力" />
+            </div>
+
+            <div class="form-group">
+              <label>参加モードを選択</label>
+              <div class="join-mode-cards">
+                <button type="button" class="mode-option active" data-mode="normal">
+                  <span class="mode-icon">📹</span>
+                  <div>
+                    <strong>通常参加</strong>
+                    <small>カメラ＋マイクON</small>
+                  </div>
+                </button>
+                <button type="button" class="mode-option" data-mode="audio">
+                  <span class="mode-icon">🎙️</span>
+                  <div>
+                    <strong>音声のみ</strong>
+                    <small>カメラOFFで会話</small>
+                  </div>
+                </button>
+                <button type="button" class="mode-option" data-mode="viewer">
+                  <span class="mode-icon">👀</span>
+                  <div>
+                    <strong>視聴のみ</strong>
+                    <small>閲覧専用（発言なし）</small>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <label class="checkbox-card">
+              <input id="chk-landscape-mode" type="checkbox" />
+              <span>📐 スマホ縦持ちのまま横長(16:9)で配信（現場向け）</span>
+            </label>
+
+            <button id="btn-enter-room" class="btn-primary-lg">
+              🚀 会議に参加する
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 3. 複数人会議画面（Zoom/Teams/Meet統合） ========== -->
+    <section id="call-view" class="view">
+      <header class="call-topbar">
+        <div class="call-info">
+          <span id="call-title-label" class="call-title">会議中</span>
+          <span id="call-timer" class="call-timer">00:00</span>
+          <span id="call-participant-count" class="count-pill">👥 1名</span>
+          <span id="rec-indicator" class="rec-pill hidden">⏺ 録画中</span>
+        </div>
+        <div class="call-top-actions">
+          <button id="btn-layout-toggle" class="btn-chip" title="ギャラリー ⇔ フォーカス切替">⊞ ギャラリー</button>
+          <button id="btn-copy-invite" class="btn-chip" title="招待URLをコピー">🔗 招待URL</button>
+          <button id="btn-host-mute-all" class="btn-chip hidden" title="全員のマイクをミュート">🔇 全員ミュート</button>
+        </div>
+      </header>
+
+      <div class="call-workspace">
+        <!-- メインステージ（ギャラリー / スピーカー＋画面共有） -->
+        <div id="video-stage" class="video-stage layout-gallery">
+          <div id="pinned-stage" class="pinned-stage hidden"></div>
+          <div id="participants-grid" class="participants-grid"></div>
+          <!-- リアクション浮遊レイヤー -->
+          <div id="reaction-layer" class="reaction-layer"></div>
+        </div>
+
+        <!-- 右サイドパネル（チャット / 参加者 / 文字起こし・AI議事録） -->
+        <aside id="side-panel" class="side-panel hidden">
+          <div class="side-tabs">
+            <button class="side-tab active" data-tab="chat">💬 チャット</button>
+            <button class="side-tab" data-tab="people">👥 参加者</button>
+            <button class="side-tab" data-tab="minutes">📝 議事録</button>
+            <button id="btn-close-side" class="side-close" title="閉じる">✕</button>
+          </div>
+
+          <!-- チャットタブ -->
+          <div id="tab-chat" class="side-content active">
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-form" class="chat-input-bar">
+              <input id="chat-input" type="text" placeholder="メッセージやURLを送信..." autocomplete="off" />
+              <button type="submit" class="btn-send">送信</button>
+            </form>
+          </div>
+
+          <!-- 参加者タブ -->
+          <div id="tab-people" class="side-content">
+            <div id="people-list" class="people-list"></div>
+          </div>
+
+          <!-- 文字起こし＆AI議事録タブ -->
+          <div id="tab-minutes" class="side-content">
+            <div class="minutes-toolbar">
+              <button id="btn-toggle-speech" class="btn-chip">🎙️ 文字起こし開始</button>
+              <button id="btn-ai-summarize" class="btn-chip primary">🤖 AI議事録生成</button>
+            </div>
+            <label class="mini-label">音声文字起こし・会議メモ</label>
+            <textarea id="minutes-transcript" class="minutes-textarea" placeholder="「文字起こし開始」を押すと発話が自動記録されます（直接入力・編集も可能）"></textarea>
+
+            <label class="mini-label">AI要約プレビュー（編集後Notionへ保存）</label>
+            <textarea id="minutes-summary" class="minutes-textarea summary" placeholder="「AI議事録生成」を押すと、文字起こし＋チャットログからGemini AIが構造化要約を作成します"></textarea>
+
+            <button id="btn-save-minutes-notion" class="btn-primary-sm">☁️ Notion「会議・議事録DB」へ保存</button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- リアクションポップアップ -->
+      <div id="reaction-picker" class="reaction-picker hidden">
+        <button data-emoji="👍">👍</button>
+        <button data-emoji="👏">👏</button>
+        <button data-emoji="🎉">🎉</button>
+        <button data-emoji="💡">💡</button>
+        <button data-emoji="❓">❓</button>
+      </div>
+
+      <!-- 下部コントロールバー -->
+      <footer class="call-controls">
+        <button id="ctrl-mic" class="ctrl-btn active" title="マイク">
+          <span class="ctrl-icon">🎤</span><span class="ctrl-text">マイク</span>
+        </button>
+        <button id="ctrl-cam" class="ctrl-btn active" title="カメラ">
+          <span class="ctrl-icon">📹</span><span class="ctrl-text">カメラ</span>
+        </button>
+        <button id="ctrl-screen" class="ctrl-btn" title="画面共有（PC）">
+          <span class="ctrl-icon">🖥️</span><span class="ctrl-text">画面共有</span>
+        </button>
+        <button id="ctrl-hand" class="ctrl-btn" title="挙手">
+          <span class="ctrl-icon">✋</span><span class="ctrl-text">挙手</span>
+        </button>
+        <button id="ctrl-react" class="ctrl-btn" title="リアクション">
+          <span class="ctrl-icon">😊</span><span class="ctrl-text">反応</span>
+        </button>
+        <button id="ctrl-rec" class="ctrl-btn" title="会議録画（PC推奨）">
+          <span class="ctrl-icon">⏺️</span><span class="ctrl-text">録画</span>
+        </button>
+        <button id="ctrl-capture" class="ctrl-btn" title="画面キャプチャをNotionへ保存">
+          <span class="ctrl-icon">📸</span><span class="ctrl-text">保存</span>
+        </button>
+        <button id="ctrl-chat" class="ctrl-btn" title="チャット">
+          <span class="ctrl-icon">💬</span><span class="ctrl-text">チャット</span>
+        </button>
+        <button id="ctrl-minutes" class="ctrl-btn" title="音声メモ・AI議事録">
+          <span class="ctrl-icon">📝</span><span class="ctrl-text">議事録</span>
+        </button>
+        <button id="ctrl-more" class="ctrl-btn" title="その他（カメラ切替等）">
+          <span class="ctrl-icon">⋯</span><span class="ctrl-text">その他</span>
+        </button>
+        <button id="ctrl-leave" class="ctrl-btn danger" title="退室">
+          <span class="ctrl-icon">📞</span><span class="ctrl-text">退出</span>
+        </button>
+      </footer>
+
+      <!-- その他メニュー -->
+      <div id="more-menu" class="more-menu hidden">
+        <button id="btn-more-flip-cam">🔄 カメラ前後切替</button>
+        <button id="btn-more-landscape">📐 横長(16:9)配信 ON/OFF</button>
+        <button id="btn-more-people">👥 参加者一覧を開く</button>
+        <button id="btn-more-fullscreen">⛶ 全画面表示</button>
+      </div>
+    </section>
+
+    <!-- ========== モーダル：接続設定 ========== -->
+    <div id="modal-settings" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>⚙️ 接続設定（GAS バックエンド）</h3>
+          <button class="modal-close" data-close="modal-settings">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="setting-gas-url">GAS Webアプリ URL（/exec）</label>
+            <input id="setting-gas-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="form-group">
+            <label for="setting-api-token">APIパスコード（任意・GAS側と一致）</label>
+            <input id="setting-api-token" type="password" placeholder="未設定でも個人専用URLがあれば認証可" />
+          </div>
+          <button id="btn-test-connection" class="btn-chip">🔍 接続診断を実行</button>
+          <pre id="test-connection-result" class="diag-box hidden"></pre>
+        </div>
+        <div class="modal-footer">
+          <button class="btn-chip" data-close="modal-settings">キャンセル</button>
+          <button id="btn-save-settings" class="btn-primary-sm">設定を保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== モーダル：過去議事録・履歴 ========== -->
+    <div id="modal-history" class="modal hidden">
+      <div class="modal-card wide">
+        <div class="modal-header">
+          <h3>📚 過去の議事録・キャプチャ履歴</h3>
+          <button class="modal-close" data-close="modal-history">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="history-list" class="history-list">読み込み中...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== モーダル：退出確認（ホスト用全員終了オプション） ========== -->
+    <div id="modal-leave" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>会議から退出しますか？</h3>
+          <button class="modal-close" data-close="modal-leave">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-text">退出前にAI議事録の保存や録画停止が完了しているかご確認ください。</p>
+          <div class="leave-actions">
+            <button id="btn-leave-only" class="btn-chip">自分だけ退出</button>
+            <button id="btn-end-for-all" class="btn-danger hidden">🛑 会議を終了して待機一覧から消す</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- トースト通知 -->
+    <div id="toast-container" class="toast-container"></div>
+  </div>
+</body>
+</html>
