@@ -4,6 +4,7 @@
 
   const STORAGE_KEY_SETTINGS = 'remote_meeting_settings_v1';
   const STORAGE_KEY_THEME = 'remote_meeting_theme_v1';
+  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyy7AlpasLUDvSPYLlQKB5t6qZAhx72eB177VZNhRYkhIes8HGSANSFHsrUo4qwrY_JUw/exec';
 
   const state = {
     settings: { gasUrl: '', apiToken: '' },
@@ -105,9 +106,11 @@
   function loadSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_SETTINGS) || '{}');
-      state.settings.gasUrl = saved.gasUrl || '';
+      state.settings.gasUrl = saved.gasUrl || DEFAULT_GAS_URL;
       state.settings.apiToken = saved.apiToken || '';
-    } catch (_) {}
+    } catch (_) {
+      state.settings.gasUrl = DEFAULT_GAS_URL;
+    }
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('gas')) state.settings.gasUrl = params.get('gas').trim();
